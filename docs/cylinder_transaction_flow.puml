@@ -1,0 +1,247 @@
+@startuml
+!theme plain
+skinparam monochrome true
+skinparam defaultTextAlignment left
+
+title Cylinder Transaction Features - Flow
+
+actor User as U
+participant "API Gateway" as API
+participant "Auth/JWT" as AUTH
+participant "CylinderTransactionController" as CTC
+participant "CylinderTransactionService" as CTS
+participant "ChallanRepository" as CR
+participant "CustomerRepository" as CUR
+participant "GoodsItemsRepository" as GIR
+participant "CustomerInventoryRepository" as CIR
+participant "CylinderTransactionRepository" as CTR
+
+== Record Delivery ==
+U -> API: POST /api/v1/cylinder-transactions/delivered
+API -> AUTH: Validate JWT
+AUTH --> API: ok / user
+API -> CTC: delivered(customerId, challanId, itemName, qty, remarks)
+CTC -> CTS: recordDelivery(...)
+CTS -> CUR: findById(customerId)
+CUR --> CTS: Customer
+CTS -> CR: findById(challanId)
+CR --> CTS: Challan
+CTS -> CTR: save(CylinderTransaction{type=DELIVERED})
+CTS -> GIR: findByNameIgnoreCase(itemName) or save
+GIR --> CTS: GoodsItems
+CTS -> CIR: findByCustomerIdAndGoodsItemId(...)
+CIR --> CTS: CustomerInventory | null
+CTS -> CIR: save/update qtyDelivered += qty (min 0), lastUpdated=now
+CTS --> CTC: CylinderTransactionDTO
+CTC --> API: 200 OK
+API --> U: DTO
+
+== Record Receipt ==
+U -> API: POST /api/v1/cylinder-transactions/received
+API -> AUTH: Validate JWT
+AUTH --> API: ok / user
+API -> CTC: received(...)
+CTC -> CTS: recordReceipt(...)
+CTS -> CUR: findById(customerId)
+CTS -> CR: findById(challanId)
+CTS -> CTR: save(CylinderTransaction{type=RECEIVED})
+CTS -> GIR: ensure GoodsItems(itemName)
+CTS -> CIR: findByCustomerIdAndGoodsItemId(...)
+CTS -> CIR: save/update qtyDelivered -= qty (not below 0), lastUpdated=now
+CTC --> API: 200 OK
+API --> U: DTO
+
+== Record Return ==
+U -> API: POST /api/v1/cylinder-transactions/returned
+API -> AUTH: Validate JWT
+AUTH --> API: ok / user
+API -> CTC: returned(...)
+CTC -> CTS: recordReturn(...)
+CTS -> CUR/CR: load Customer & Challan
+CTS -> CTR: save(CylinderTransaction{type=RETURNED})
+CTS -> GIR: ensure GoodsItems(itemName)
+CTS -> CIR: findByCustomerIdAndGoodsItemId(...)
+CTS -> CIR: save/update qtyDelivered -= qty (not below 0), lastUpdated=now
+CTC --> API: 200 OK
+API --> U: DTO
+
+== Query by Customer ==
+U -> API: GET /api/v1/cylinder-transactions/customer/{id}
+API -> AUTH: Validate JWT
+AUTH --> API: ok / user
+API -> CTC: listByCustomer(...filters)
+CTC -> CTS: listByCustomer(...)
+CTS -> CTR: filterForCustomer(...)
+CTR --> CTS: List<CylinderTransaction>
+CTS --> CTC: List<DTO>
+CTC --> API: 200 OK
+API --> U: List<DTO>
+
+== Query by Challan ==
+U -> API: GET /api/v1/cylinder-transactions/challan/{id}
+API -> AUTH: Validate JWT
+AUTH --> API: ok / user
+API -> CTC: listByChallan(challanId)
+CTC -> CTS: listByChallan(...)
+CTS -> CTR: findByChallan_IdOrderByTransactionDateAsc(...)
+CTR --> CTS: List<CylinderTransaction>
+CTS --> CTC: List<DTO>
+CTC --> API: 200 OK
+API --> U: List<DTO>
+
+note right of CTS
+- qtyDelivered tracks outstanding per customer+item
+- Never drops below 0
+- GoodsItems auto-created if missing
+end note
+
+@enduml
+
+' ===================================================================
+' BLOCK STYLE COMPONENT DIAGRAM (High-Level Architecture)
+' ===================================================================
+@startuml
+!theme plain
+skinparam rectangle {
+  BackgroundColor #FDFDFD
+  BorderColor #555555
+  Shadowing false
+}
+skinparam arrowColor #333333
+skinparam defaultFontName Courier
+skinparam defaultFontSize 12
+
+title Cylinder Transactions - Component Block Diagram
+
+actor User as U
+rectangle "API Gateway\n(HTTP Layer)" as API
+rectangle "CylinderTransactionController" as CTRL
+rectangle "CylinderTransactionServiceImpl" as SRV
+rectangle "Repositories" as REPOS {
+  rectangle CustomerRepository as R_Customer
+  rectangle ChallanRepository as R_Challan
+  rectangle GoodsItemsRepository as R_Goods
+  rectangle CustomerInventoryRepository as R_Inventory
+  rectangle CylinderTransactionRepository as R_Tx
+}
+rectangle "MySQL Database" as DB
+rectangle "Security (JWT Util)" as JWT
+
+U --> API : HTTP Request
+API --> CTRL : /api/v1/cylinder-transactions/*
+CTRL --> JWT : validate token
+JWT --> CTRL : claims / username
+CTRL --> SRV : delegate business logic
+SRV --> R_Customer : load Customer
+SRV --> R_Challan : load Challan
+SRV --> R_Goods : ensure GoodsItems
+SRV --> R_Inventory : read/update qtyDelivered
+SRV --> R_Tx : persist CylinderTransaction
+REPOS --> DB : CRUD (JPA)
+CTRL --> API : HTTP Response (DTO)
+API --> U : JSON DTO
+
+note right of SRV
+Primary mutable state:
+- CylinderTransaction rows
+- CustomerInventory.qtyDelivered
+Idempotent safeguards:
+- qtyDelivered never < 0
+- GoodsItems auto-created
+end note
+@enduml
+
+' ===================================================================
+' BLOCK STYLE FLOWCHART (Aggregated Operational Flow)
+' ===================================================================
+@startuml
+!theme plain
+skinparam defaultFontName Courier
+skinparam defaultFontSize 12
+skinparam ActivityBackgroundColor #EEF7FF
+skinparam ActivityBorderColor #336699
+skinparam ArrowColor #333333
+skinparam DecisionBorderColor #993300
+skinparam DecisionBackgroundColor #FFE9D6
+skinparam PartitionBorderColor #777777
+skinparam PartitionBackgroundColor #FAFAFA
+
+title Cylinder Transactions - Block Flowchart
+
+start
+:Receive HTTP Request
+(uri + method + params);
+:Extract Authorization Header -> token;
+if (Token present?) then (yes)
+  :jwtUser = JWT.parse(token);
+  if (jwtUser valid & active?) then (yes)
+    :route = endpoint path;
+    if (route == /delivered) then (DELIVERED)
+      :Validate quantity > 0;
+      :Load customer, challan;
+      :Create tx (type=DELIVERED);
+      :Persist tx;
+      :Ensure goods item record;
+      :Fetch inventory row;
+      :updated = max((qtyDelivered or 0) + quantity, 0);
+      :Save inventory (qtyDelivered=updated);
+      :Map tx -> DTO;
+      -> Return 200 (DTO);
+    else (route == /received or /returned)
+      :Validate quantity > 0;
+      :Load customer, challan;
+      :Create tx (type=RECEIVED/RETURNED);
+      :Persist tx;
+      :Ensure goods item record;
+      :Fetch inventory row;
+      :delta = -quantity;
+      :updated = max((qtyDelivered or 0) + delta, 0);
+      :Save inventory (qtyDelivered=updated);
+      :Map tx -> DTO;
+      -> Return 200 (DTO);
+    endif
+    if (route == /customer/{id}) then (LIST BY CUSTOMER)
+      :Parse filters (from,to,type,itemName);
+      :Query tx list with filters;
+      :Map list -> DTO list;
+      -> Return 200 (List<DTO>);
+    endif
+    if (route == /challan/{id}) then (LIST BY CHALLAN)
+      :Query transactions ordered by date;
+      :Map list -> DTO list;
+      -> Return 200 (List<DTO>);
+    endif
+  else (invalid)
+    :Return 401/403 (auth failure);
+  endif
+else (missing)
+  :Return 401 (no token);
+endif
+stop
+
+@enduml
+
+' ===================================================================
+' LEGEND (Variable & Field Mapping)
+' ===================================================================
+@startuml
+hide stereotype
+skinparam defaultFontName Courier
+skinparam defaultFontSize 11
+
+rectangle Legend {
+  == Inputs ==
+  customerId:int | challanId:int | itemName:String | quantity:int | remarks:String
+  == Derived ==
+  name:String (trimmed itemName) | delta:int (-quantity for receipt/return)
+  == Entities ==
+  Customer(id,name,...) | Challan(id,challanNumber,type,...) | GoodsItems(id,name)
+  CylinderTransaction(id,customer,challan,itemName,quantity,type,date)
+  CustomerInventory(id,customerId,goodsItemId,qtyDelivered,lastUpdated)
+  == Computed ==
+  current:int = qtyDelivered or 0
+  updated:int = max(current + deltaOrQuantity, 0)
+  == Output DTO ==
+  CylinderTransactionDTO(id,customerId,challanId,itemName,quantity,type,transactionDate)
+}
+@enduml
