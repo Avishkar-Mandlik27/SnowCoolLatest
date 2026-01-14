@@ -124,14 +124,14 @@ public class RecievedChallanPdf {
 	.setHeight(120f)
 	.setVerticalAlignment(VerticalAlignment.MIDDLE)
 	.setTextAlignment(TextAlignment.CENTER)
-	.setPadding(15)
+	.setPadding(5)
 	.setBorder(Border.NO_BORDER)
 	.setBorderLeft(new SolidBorder(ColorConstants.BLACK, 1f));
 
 	Paragraph title = new Paragraph()
-	.add(new Text("ORIGINAL FOR RECIPIENT\n").setFont(bold).setFontSize(8f))
-	.add(new Text("DELIVERY CHALLAN\n").setFont(bold).setFontSize(11f))
-	.add(new Text(challan.getChallanType() != null ? challan.getChallanType().name() : "N/A")
+	.add(new Text("ORIGINAL FOR RECIPIENT\n").setFont(bold).setFontSize(9f))
+	.add(new Text("DELIVERY CHALLAN\n").setFont(bold).setFontSize(12f))
+	.add(new Text(challan.getChallanType() != null ? "("+challan.getChallanType().name()+")" : "N/A")
 		.setFont(font).setFontSize(12f));
 
 	rightCell.add(title);
@@ -142,73 +142,156 @@ public class RecievedChallanPdf {
 		.add(headerHelper)
 	.setBorder(Border.NO_BORDER));
 
-	// ====================== TRANSPORT + CHALLAN INFO ======================
-	Table infoHelper = new Table(UnitValue.createPercentArray(new float[]{50f, 50f}))
-	.useAllAvailableWidth()
-	.setBorder(Border.NO_BORDER)
-	.setFixedLayout();
+	 Table infoHelper = new Table(UnitValue.createPercentArray(new float[]{50f, 50f}))
+             .useAllAvailableWidth()
+             .setBorder(Border.NO_BORDER)
+             .setFixedLayout();
 
-	// LEFT — TRANSPORT DETAILS
-	Div transportDiv = new Div()
-	.setPadding(15)
-	.setBackgroundColor(ColorConstants.WHITE);
 
-	Paragraph transportDetails = new Paragraph()
-	.add(new Text("Transport Detail :\n").setFont(bold).setFontSize(10))
-	.add(new Text("Transport : ").setFontSize(9.5f))
-	.add(new Text(safe(challan.getTransporter()) + "\n").setFont(bold).setFontSize(9.5f))
-	.add(new Text("Driver Name : ").setFontSize(9.5f))
-	.add(new Text(safe(challan.getDriverName()) + " - " + safe(challan.getDriverNumber()) + "\n").setFont(bold).setFontSize(9.5f))
-	.add(new Text("Vehicle No : ").setFontSize(9.5f))
-	.add(new Text(safe(challan.getVehicleNumber())).setFont(bold).setFontSize(9.5f))
-	.setMargin(0);
+     // LEFT — TRANSPORT + Customer (TABLE Approach)
+     Table leftTransportTable = new Table(1).useAllAvailableWidth().setBorder(Border.NO_BORDER);
 
-	transportDiv.add(transportDetails);
+//Transport Details Cell
+     Cell transportCell = new Cell()
+             .setBorder(Border.NO_BORDER)
+             .setPadding(8);
 
-	infoHelper.addCell(new Cell()
-		.add(transportDiv)
-	.setBorder(Border.NO_BORDER)
-	.setBorderRight(new SolidBorder(ColorConstants.BLACK, 1f)) // ← MIDDLE LINE
-	.setPadding(0));
+     Paragraph transportPara = new Paragraph()
+             .add(new Text("Transport Detail:\n").setFont(bold).setFontSize(12))
+             .add(new Text("Transport     : ").setFont(font).setFontSize(10f))
+             .add(new Text(safe(challan.getTransporter()) + "\n").setFont(bold).setFontSize(10))
+             .add(new Text("Driver Name   : ").setFont(font).setFontSize(10f))
+             .add(new Text(safe(challan.getDriverName()) + " - " + safe(challan.getDriverNumber()) + "\n").setFont(bold).setFontSize(10f))
+             .add(new Text("Vehicle No    : ").setFont(font).setFontSize(10f))
+             .add(new Text(safe(challan.getVehicleNumber())).setFont(bold).setFontSize(10f));
 
-// RIGHT — CHALLAN NO, DATE, TYPE
-	Div challanDiv = new Div()
-	.setTextAlignment(TextAlignment.RIGHT)
-	.setVerticalAlignment(VerticalAlignment.TOP)
-	.setBackgroundColor(ColorConstants.WHITE);
+     transportCell.add(transportPara);
+     leftTransportTable.addCell(transportCell);
 
-	Paragraph topLine = new Paragraph()
-	.setFontSize(10)
-	.add(new Text("Challan No : ").setFont(bold))
-	.add(new Text(safe(challan.getChallanNumber())).setFont(bold).setFontColor(ColorConstants.BLUE).setFontSize(11))
-	.add(new Text(" Date : ").setFont(bold))
-	.add(new Text(formatDate(challan.getDate())))
-	.setTextAlignment(TextAlignment.LEFT).setMarginLeft(10);
+     // Horizontal line AFTER Transport Details
+     Cell lineCell = new Cell()
+             .setBorder(Border.NO_BORDER)
+             .setPadding(0);
 
-	challanDiv.add(topLine);
+     lineCell.add(
+             new LineSeparator(new SolidLine(1f))
+                     .setWidth(UnitValue.createPercentValue(100))
+                     .setMarginTop(2)
+                     .setMarginBottom(0)   // ✅ IMPORTANT
+     );
 
-	// Horizontal separator line
-	challanDiv.add(new Paragraph()
-		.add(new LineSeparator(new SolidLine(1f))
-		.setWidth(UnitValue.createPercentValue(100))));
+     leftTransportTable.addCell(lineCell);
 
-	// Challan Type
-	Paragraph bottomLine = new Paragraph()
-	.setFontSize(9.5f)
-	.add(new Text("Challan Type : ").setFont(bold))
-	.add(new Text(challan.getChallanType() != null ? challan.getChallanType().name() : "N/A")
-		.setFont(bold).setFontSize(10))
-	.setTextAlignment(TextAlignment.LEFT).setMarginLeft(10);
 
-	challanDiv.add(bottomLine);
+//Customer Info below transport
+     Paragraph heading = new Paragraph()
+             .add(new Text("DELIVERY CHALLAN FOR").setFont(bold).setFontSize(11))
+             .setMarginTop(0).setMarginBottom(2);
 
-	infoHelper.addCell(new Cell()
-		.add(challanDiv)
-	.setBorder(Border.NO_BORDER)
-	.setPadding(0));
+     Paragraph customerName = new Paragraph(safe(customer.getName()))
+             .setFont(bold).setFontSize(10).setMarginTop(0).setMarginBottom(2);
 
-	infoHelper.setBorderBottom(new SolidBorder(ColorConstants.BLACK, 1f));
-	outer.addCell(new Cell().add(infoHelper).setBorder(Border.NO_BORDER));
+     Paragraph customerDetails = new Paragraph()
+             .setFont(font).setFontSize(9.5f)
+             .add(new Text("Ph No      : ").setFont(font))
+             .add(new Text(safe(customer.getContactNumber()) + "\n").setFont(bold))
+             .add(new Text("Email      : ").setFont(font))
+             .add(new Text(safe(customer.getEmail()) + "\n").setFont(bold))
+             .add(new Text("Address    : ").setFont(font))
+             .add(new Text(safe(customer.getAddress()) + "\n").setFont(bold));
+
+     Cell customerCell = new Cell().setBorder(Border.NO_BORDER).setPadding(8);
+     customerCell.add(heading).add(customerName).add(customerDetails);
+     leftTransportTable.addCell(customerCell);
+
+//Add leftTransportTable to infoHelper
+     infoHelper.addCell(new Cell()
+             .add(leftTransportTable)
+             .setBorder(Border.NO_BORDER)
+             .setBorderRight(new SolidBorder(ColorConstants.BLACK, 1f))
+             .setPadding(0));
+
+
+     // RIGHT — Challan Info
+     Table rightChallanTable = new Table(1).useAllAvailableWidth().setBorder(Border.NO_BORDER);
+
+//Challan No + Date
+     Cell challanNoCell = new Cell().setBorder(Border.NO_BORDER).setPadding(4);
+     challanNoCell.add(new Paragraph()
+             .setFontSize(10)
+             .add(new Text("Challan No : ").setFont(bold)).setFontSize(10).setVerticalAlignment(VerticalAlignment.MIDDLE)
+             .add(new Text(safe(challan.getChallanNumber())).setFont(bold).setFontColor(ColorConstants.BLUE)).setPadding(8)
+             .add(new Text("     Date : ").setFont(bold)).setFontSize(10)
+             .add(new Text(formatDate(challan.getDate())))
+     );
+     rightChallanTable.addCell(challanNoCell);
+
+//Horizontal line
+     // Horizontal line AFTER Challan No & Date
+     Cell challanNoLineCell = new Cell()
+             .setBorder(Border.NO_BORDER)
+             .setPadding(0);
+
+
+     challanNoLineCell.add(
+             new LineSeparator(new SolidLine(1f))
+                     .setWidth(UnitValue.createPercentValue(100))
+                     .setMarginTop(2)
+                     .setMarginBottom(0)
+     );
+
+     rightChallanTable.addCell(challanNoLineCell);
+
+
+//Challan Type
+     Cell challanTypeCell = new Cell().setBorder(Border.NO_BORDER);
+     challanTypeCell.add(new Paragraph()
+             .setFontSize(9.5f)
+             .add(new Text("Challan Type : ").setFont(bold)).setFontSize(10)
+             .add(new Text(challan.getChallanType() != null ? challan.getChallanType().name() : "N/A").setFont(bold).setFontSize(10)).setPadding(9).setVerticalAlignment(VerticalAlignment.MIDDLE)
+     );
+     rightChallanTable.addCell(challanTypeCell);
+
+//Horizontal line after Challan Type
+
+     Cell challanTypeLine = new Cell()
+             .setBorder(Border.NO_BORDER)
+             .setMarginTop(0)
+             .setMarginBottom(0);
+
+     challanTypeLine.add(
+             new LineSeparator(new SolidLine(1f))
+                     .setWidth(UnitValue.createPercentValue(100))
+                     .setMarginTop(0)
+                     .setMarginBottom(0)   // 🔑 important
+     );
+
+     rightChallanTable.addCell(challanTypeLine);
+
+
+//Delivery Info
+     Cell deliveryCell = new Cell().setBorder(Border.NO_BORDER).setPadding(9);
+     Paragraph deliveryInfo = new Paragraph().setFontSize(10)
+            // .add(new Text("Delivery Address : ").setBold()).add(new Text(safe(customer.getAddress()) + "\n"))
+             //.add(new Text("Site Location : ").setBold()).add(new Text(safe(challan.getSiteLocation()) + "\n"))
+           //  .add(new Text("Delivery Details : ").setBold()).add(new Text(safe(challan.getDeliveryDetails()) + "\n"));
+             .add(new Text("Site Location : ").setFont(bold).setFontSize(10))       // label bold + size 10
+             .add(new Text(safe(challan.getSiteLocation())).setFont(font).setFontSize(10)) // value size 10
+             .add(new Text("\n")) // new line
+             .add(new Text("Delivery Details : ").setFont(bold).setFontSize(10))  // label bold + size 10
+             .add(new Text(safe(challan.getDeliveryDetails())).setFont(font).setFontSize(10)) // value size 10
+             .add(new Text("\n"));
+     deliveryCell.add(deliveryInfo);
+     rightChallanTable.addCell(deliveryCell);
+
+//Add rightChallanTable to infoHelper
+     infoHelper.addCell(new Cell()
+             .add(rightChallanTable)
+             .setBorder(Border.NO_BORDER)
+             .setPadding(0));
+
+     infoHelper.setBorderBottom(new SolidBorder(ColorConstants.BLACK, 1f));
+    outer.addCell(new Cell().add(infoHelper).setBorder(Border.NO_BORDER));
 
 	// ====================== ITEMS TABLE ======================
 	Table items = new Table(new float[]{0.5f, 2.5f, 1.2f, 2.3f, 1f, 0.8f})
@@ -238,7 +321,7 @@ public class RecievedChallanPdf {
 		items.addCell(new Cell().add(new Paragraph(safe(it.getName()))).setFontSize(8.5f));
 		items.addCell(new Cell().add(new Paragraph(safe(it.getType()))).setTextAlignment(TextAlignment.CENTER).setFontSize(8.5f));
 		items.addCell(new Cell().add(new Paragraph(formatSerialNumbers(it.getSrNo()))).setFontSize(8));
-		items.addCell(new Cell().add(new Paragraph(String.valueOf(totalQty)).setTextAlignment(TextAlignment.CENTER)).setFontSize(8.5f));
+		items.addCell(new Cell().add(new Paragraph(challan.getChallanType() == ChallanType.DELIVERED ? String.valueOf(it.getDeliveredQty()) : String.valueOf(it.getReceivedQty()) ).setTextAlignment(TextAlignment.CENTER)).setFontSize(8.5f));
 		items.addCell(new Cell().add(new Paragraph("Nos")).setTextAlignment(TextAlignment.CENTER).setFontSize(8.5f));
 	}
 	} else {
@@ -260,32 +343,59 @@ public class RecievedChallanPdf {
 
 	Table bottom = new Table(UnitValue.createPercentArray(new float[]{62f, 38f}))
 	.useAllAvailableWidth();
+	
+    // ----------------- Deposit Info -----------------
 
-	// Left: Terms & Conditions
-	Cell termsCell = new Cell()
-	.setPadding(12)
-	.setBorder(new SolidBorder(ColorConstants.BLACK, 0.8f));
+    // Safely get deposit and narration values from Challan
+    String deposit = challan != null ? String.valueOf(challan.getReturnedAmount().getLast()) : "-";
+    String depositNarration = challan != null && challan.getDepositeNarration() != null
+            ? challan.getDepositeNarration().trim()
+            : "-";
 
-	termsCell.add(new Paragraph("GAS CYLINDER RULES 2004 & TERMS:")
-		.setFont(bold)
-	.setFontSize(10)
-	.setMarginBottom(10));
+    // Deposit Info Paragraph
+    Paragraph depositPara = new Paragraph()
+            .setFontSize(9.5f)
+            .setMarginBottom(6) // small space before Terms
+            .add(new Text("Deposit: ").setFont(bold)).setFontSize(10)
+          //  .add(new Text(deposit + "\n"))             // deposit amount
+            .add(new Text(deposit).setFont(bold).setFontSize(9.5f)) // ✅ deposit value bold
+            .add(new Text("\n"))                                     // new line
 
-	String terms = "";
-	if (settings != null && settings.getTermsAndConditions() != null) {
-		terms = settings.getTermsAndConditions().trim();
-	}
+            .add(new Text("Narration: ").setFont(bold)).setFontSize(10)
+            .add(new Text(depositNarration + "\n"));   // deposit narration
 
-	if (terms.isEmpty()) {
-	terms = "• Do Not Change the colour of this cylinder.\n" +
-		"• This Cylinder should be filled with any gas other than the one it now contains.\n" +
-	"• No flammable material should be stored in the immediate vicinity of this cylinder.\n" +
-	"• No oil or similar lubricant should be used on the valves or other fittings.\n" +
-	"• The cylinder is the property of M/s SnowCool Trading Co. and is loaned to the customer.\n" +
-	"• Lost cylinder: ₹8000 + GST will be charged.\n" +
-	"• Valve/Key damage: ₹750 + GST each\n" +
-	"• Refilling/treatment charges extra";
-	}
+    // Deposit info on top
+    Cell termsCell = new Cell().setPadding(12).setBorder(new SolidBorder(ColorConstants.BLACK, 0.8f));
+    termsCell.add(depositPara);
+
+//Add a normal black horizontal line to separate Deposit from Terms
+    Div separatorLine = new Div()
+            .setHeight(1f)                       // thickness
+            .setBackgroundColor(ColorConstants.BLACK)
+            .setMarginTop(4)                     // space above the line
+            .setMarginBottom(4)
+            .setMarginLeft(-12)                  // negate cell padding on left
+            .setMarginRight(-12);     // space below the line
+
+    termsCell.add(separatorLine);  // add the line
+
+//Now add Terms & Conditions below the line
+
+
+    // Terms
+
+    termsCell.add(new Paragraph("GAS CYLINDER RULES 2004 & TERMS:").setFont(bold).setFontSize(10).setMarginBottom(10));
+
+    String terms = settings != null && settings.getTermsAndConditions() != null
+            ? settings.getTermsAndConditions().trim()
+            : "• Do Not Change the colour of this cylinder.\n" +
+            "• This Cylinder should be filled with any gas other than the one it now contains.\n" +
+            "• No flammable material should be stored in the immediate vicinity of this cylinder.\n" +
+            "• No oil or similar lubricant should be used on the valves or other fittings.\n" +
+            "• The cylinder is the property of M/s SnowCool Trading Co. and is loaned to the customer.\n" +
+            "• Lost cylinder: ₹8000 + GST will be charged.\n" +
+            "• Valve/Key damage: ₹750 + GST each\n" +
+            "• Refilling/treatment charges extra";
 
 	Paragraph termsPara = new Paragraph()
 	.setFontSize(8f)
@@ -338,11 +448,6 @@ public class RecievedChallanPdf {
 	signCell.add(new Paragraph("\n\n") // ~7 empty lines for generous space
 		.setFontSize(10));
 
-	signCell.add(new Paragraph("___________________________")
-    .setFont(font)
-	.setFontSize(10)
-	.setTextAlignment(TextAlignment.CENTER));
-
 	// Horizontal separator between signatures
 	signCell.add(new Paragraph()
 		.add(new LineSeparator(new SolidLine(1f))
@@ -361,7 +466,9 @@ public class RecievedChallanPdf {
 
 	Image signature = safeImage(settings != null ? settings.getSignatureBase64() : null, 140, 70);
 	if (signature != null) {
-		signCell.add(signature.setMarginTop(10));
+	    signature.setHorizontalAlignment(HorizontalAlignment.CENTER);   // ← This is the key line!
+	    signature.setMarginTop(10);
+	    signCell.add(signature);
 	}
 
 	bottom.addCell(signCell);
@@ -375,7 +482,7 @@ public class RecievedChallanPdf {
 	.add(new Text(safe(profile != null ? profile.getMobileNumber() : "-")))
 	.add(new Tab())
 	.addTabStops(new TabStop(1000, TabAlignment.RIGHT))
-	.add(new Text("Email: ").setFont(bold))
+	.add(new Text("You may write to us with your feedback at ").setFont(bold))
 	.add(new Text(safe(profile != null ? profile.getEmailId() : "-")));
 	finalBlock.add(new Cell().add(footer)
 		.setBorderTop(new SolidBorder(1f))

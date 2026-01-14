@@ -32,6 +32,7 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 @Service
 public class StatementPdfGenerator {
@@ -163,125 +164,228 @@ public class StatementPdfGenerator {
 
         // Cylinder Summary Table
         Paragraph shippingTo = new Paragraph()
-                .add(new Text("Cylinder Details").setFont(bold).setFontSize(9).setTextAlignment(TextAlignment.CENTER));
+                .add(new Text(customer.getName() +" Inventory").setFont(bold).setFontSize(9).setTextAlignment(TextAlignment.CENTER));
 
-        Map<String, CylinderTotal> cylinderTotals = new LinkedHashMap<>();
-        for (Challan ch : challans) {
-            boolean isDelivered = ch.getChallanType() == ChallanType.DELIVERED;
-            for (ChallanItem item : ch.getItems()) {
-                if (isDelivered && item.getDeliveredQty() == 0) continue;
-                if (!isDelivered && item.getReceivedQty() == 0) continue;
 
-                String displayName = formatItemName(item.getName(), item.getType());
-                cylinderTotals.computeIfAbsent(displayName, CylinderTotal::new)
-                        .addDelivered(isDelivered ? item.getDeliveredQty() : 0)
-                        .addReceived(isDelivered ? 0 : item.getReceivedQty());
-            }
+     // Cylinder Summary Table – now 4 columns: Name | Delivered | Received | Current Balance
+        Map<String, CylinderTotalExtended> cylinderTotals = new LinkedHashMap<>();
+
+        for (CustomerInventory inv : customer.getInventoryItems()) {
+            if (inv.getGoodsName() == null) continue;
+
+            String displayName = inv.getGoodsName(); // or formatItemName(inv.getGoodsName(), null)
+
+            CylinderTotalExtended ct = cylinderTotals.computeIfAbsent(displayName, CylinderTotalExtended::new);
+
+            // Cumulative delivered & received
+            ct.delivered = inv.getQtyDelivered() != null ? inv.getQtyDelivered() : 0;
+            ct.received  = inv.getQtyReceived() != null ? inv.getQtyReceived() : 0;
+
+            // Current balance – trust the stored value (most reliable)
+            ct.currentBalance = inv.getQtyBalance() != null ? inv.getQtyBalance() : 0;
+            // Note: We no longer need opening balance in this summary
         }
 
-        Table cylinderTotalTable = new Table(UnitValue.createPercentArray(new float[]{3f, 2.5f, 2.5f, 2f}))
-                .useAllAvailableWidth().setMarginTop(20).setFontSize(10);
+        // ────────────────────────────────────────────────────────────────
+        // Table – now only 4 columns
+        Table cylinderTotalTable = new Table(UnitValue.createPercentArray(new float[]{4f, 2.5f, 2.5f, 3f}))
+            .useAllAvailableWidth()
+            .setMarginTop(12)
+            .setFontSize(10);
 
-        var boldFont = PdfFontFactory.createFont(com.itextpdf.io.font.constants.StandardFonts.HELVETICA_BOLD);
-        var regularFont = PdfFontFactory.createFont(com.itextpdf.io.font.constants.StandardFonts.HELVETICA);
+        var boldFont = PdfFontFactory.createFont(StandardFonts.HELVETICA_BOLD);
+        var regularFont = PdfFontFactory.createFont(StandardFonts.HELVETICA);
 
-        cylinderTotalTable.addHeaderCell(new Cell().add(new Paragraph("Cylinder Name").setFont(boldFont)).setBackgroundColor(ColorConstants.LIGHT_GRAY).setTextAlignment(TextAlignment.CENTER));
-        cylinderTotalTable.addHeaderCell(new Cell().add(new Paragraph("Del. Qty").setFont(boldFont)).setBackgroundColor(ColorConstants.LIGHT_GRAY).setTextAlignment(TextAlignment.CENTER));
-        cylinderTotalTable.addHeaderCell(new Cell().add(new Paragraph("Rec. Qty").setFont(boldFont)).setBackgroundColor(ColorConstants.LIGHT_GRAY).setTextAlignment(TextAlignment.CENTER));
-        cylinderTotalTable.addHeaderCell(new Cell().add(new Paragraph("Balance").setFont(boldFont)).setBackgroundColor(ColorConstants.LIGHT_GRAY).setTextAlignment(TextAlignment.CENTER));
+        // Headers – 4 columns
+        cylinderTotalTable.addHeaderCell(new Cell()
+            .add(new Paragraph("Cylinder Name").setFont(boldFont))
+            .setBackgroundColor(ColorConstants.LIGHT_GRAY)
+            .setTextAlignment(TextAlignment.CENTER));
+
+        cylinderTotalTable.addHeaderCell(new Cell()
+            .add(new Paragraph("Delivered").setFont(boldFont))
+            .setBackgroundColor(ColorConstants.LIGHT_GRAY)
+            .setTextAlignment(TextAlignment.CENTER));
+
+        cylinderTotalTable.addHeaderCell(new Cell()
+            .add(new Paragraph("Received").setFont(boldFont))
+            .setBackgroundColor(ColorConstants.LIGHT_GRAY)
+            .setTextAlignment(TextAlignment.CENTER));
+
+        cylinderTotalTable.addHeaderCell(new Cell()
+            .add(new Paragraph("Current Balance").setFont(boldFont))
+            .setBackgroundColor(ColorConstants.LIGHT_GRAY)
+            .setTextAlignment(TextAlignment.CENTER));
 
         int grandTotalBalance = 0;
-        for (CylinderTotal ct : cylinderTotals.values()) {
-            int balance = ct.delivered - ct.received;
-            grandTotalBalance += balance;
 
-            cylinderTotalTable.addCell(new Cell().add(new Paragraph(ct.name).setFont(regularFont)).setTextAlignment(TextAlignment.LEFT));
-            cylinderTotalTable.addCell(new Cell().add(new Paragraph(String.valueOf(ct.delivered)).setFont(regularFont)).setTextAlignment(TextAlignment.CENTER));
-            cylinderTotalTable.addCell(new Cell().add(new Paragraph(String.valueOf(ct.received)).setFont(regularFont)).setTextAlignment(TextAlignment.CENTER));
-            cylinderTotalTable.addCell(new Cell().add(new Paragraph(String.valueOf(balance)).setFont(boldFont)).setTextAlignment(TextAlignment.CENTER));
+        for (CylinderTotalExtended ct : cylinderTotals.values()) {
+            grandTotalBalance += ct.currentBalance;
+
+            cylinderTotalTable.addCell(new Cell()
+                .add(new Paragraph(ct.name).setFont(regularFont))
+                .setTextAlignment(TextAlignment.LEFT)
+                .setPaddingLeft(8));
+
+            cylinderTotalTable.addCell(new Cell()
+                .add(new Paragraph(String.valueOf(ct.delivered)).setFont(regularFont))
+                .setTextAlignment(TextAlignment.CENTER));
+
+            cylinderTotalTable.addCell(new Cell()
+                .add(new Paragraph(String.valueOf(ct.received)).setFont(regularFont))
+                .setTextAlignment(TextAlignment.CENTER));
+
+            // Color-code current balance
+            Color balanceColor = ct.currentBalance > 0 ? new DeviceRgb(220, 40, 40)     // red = customer has cylinders
+                               : ct.currentBalance < 0 ? new DeviceRgb(0, 140, 0)      // green = company to receive back
+                               : ColorConstants.BLACK;
+
+            cylinderTotalTable.addCell(new Cell()
+                .add(new Paragraph(String.valueOf(ct.currentBalance))
+                    .setFont(boldFont)
+                    .setFontColor(balanceColor))
+                .setTextAlignment(TextAlignment.CENTER));
         }
 
-        cylinderTotalTable.addCell(new Cell(1, 3).add(new Paragraph("Total Balance").setFont(boldFont).setFontSize(11)).setBackgroundColor(ColorConstants.LIGHT_GRAY).setTextAlignment(TextAlignment.RIGHT).setPadding(4));
-        cylinderTotalTable.addCell(new Cell().add(new Paragraph(String.valueOf(grandTotalBalance)).setFont(boldFont).setFontSize(11)).setBackgroundColor(ColorConstants.LIGHT_GRAY).setTextAlignment(TextAlignment.CENTER));
+        // Grand Total row – now spans 3 columns + total
+        cylinderTotalTable.addCell(new Cell(1, 3)
+            .add(new Paragraph("Total Cylinders Balance").setFont(boldFont).setFontSize(11))
+            .setBackgroundColor(ColorConstants.LIGHT_GRAY)
+            .setTextAlignment(TextAlignment.RIGHT)
+            .setPadding(6));
 
+        cylinderTotalTable.addCell(new Cell()
+            .add(new Paragraph(String.valueOf(grandTotalBalance))
+                .setFont(boldFont)
+                .setFontSize(11))
+            .setBackgroundColor(ColorConstants.LIGHT_GRAY)
+            .setTextAlignment(TextAlignment.CENTER));
+
+        // Add to parent elements (unchanged)
         shippingTo.add(cylinderTotalTable);
         custShip.addCell(new Cell().add(shippingTo).setPadding(8));
         outer.addCell(new Cell().add(custShip).setBorder(Border.NO_BORDER));
-
         // ====================== DETAILED ITEMS TABLE ======================
-        Table items = new Table(new float[]{0.6f, 1.8f, 1.8f, 1.2f, 2.5f, 1.2f, 1.2f , 1.8f})
-                .useAllAvailableWidth().setMarginTop(20).setFontSize(9);
+     // ====================== DETAILED ITEMS TABLE ======================
+     // ====================== DETAILED ITEMS TABLE ======================
+        Table items = new Table(new float[]{0.5f, 1.6f, 1.8f, 1.2f, 2.4f, 1.4f, 1.4f, 1.6f, 1.8f})
+                .useAllAvailableWidth()
+                .setMarginTop(20)
+                .setFontSize(9);
 
-        String[] headers = {"#", "Date", "Challan No.", "Type", "Cylinder Name", "Delivered Qty", "Received Qty", "Balance"};
+        // Headers (9 columns)
+        String[] headers = {
+            "#", "Date", "Challan No.", "Type", "Cylinder Name",
+            "Opening Bal.", "Delivered Qty", "Received Qty", "Closing Bal."
+        };
+
         for (String h : headers) {
-            items.addHeaderCell(new Cell().add(new Paragraph(h).setFont(bold).setFontSize(9))
-                    .setBackgroundColor(ColorConstants.LIGHT_GRAY)
-                    .setTextAlignment(TextAlignment.CENTER).setPadding(6));
+            items.addHeaderCell(new Cell()
+                .add(new Paragraph(h).setFont(bold).setFontSize(9))
+                .setBackgroundColor(ColorConstants.LIGHT_GRAY)
+                .setTextAlignment(TextAlignment.CENTER)
+                .setPadding(6));
         }
 
         int serialNo = 1;
-        int runningBalance = 0;
-        int totalDelivered = 0;
-        int totalReceived = 0;
+        int grandTotalDelivered = 0;
+        int grandTotalReceived = 0;
+
+        // Real current outstanding from inventory (source of truth for grand total)
+        int realTotalOutstanding = customer.getInventoryItems().stream()
+            .mapToInt(inv -> inv.getQtyBalance() != null ? inv.getQtyBalance() : 0)
+            .sum();
 
         for (Challan ch : challans) {
             boolean isDelivered = ch.getChallanType() == ChallanType.DELIVERED;
+
             for (ChallanItem item : ch.getItems()) {
-//                int qty = isDelivered ? item.getDeliveredQty() : item.getReceivedQty();
-//                if (qty == 0) continue;
-//
-//                if (isDelivered) {
-//                    runningBalance += qty;
-//                    totalDelivered += qty;
-//                } else {
-//                    runningBalance -= qty;
-//                }
-            	int deliveredQty = isDelivered ? item.getDeliveredQty() : 0;
-            	int receivedQty = isDelivered ? 0 :item.getReceivedQty();
-            	
-            	if(isDelivered)
-            	{
-            		runningBalance += deliveredQty;
-            		totalDelivered += deliveredQty;
-            	}
-            	else
-            	{
-            		runningBalance -= receivedQty;
-            		totalReceived += receivedQty;
-            	}
+                int deliveredQty = isDelivered ? item.getDeliveredQty() : 0;
+                int receivedQty = isDelivered ? 0 : item.getReceivedQty();
 
-                String displayName = formatItemName(item.getName(), item.getType());
-                String srNos = formatSerialNumbers(item.getSrNo());
+                // Skip zero-movement rows (cleaner PDF)
+                if (deliveredQty == 0 && receivedQty == 0) {
+                    continue;
+                }
 
+                grandTotalDelivered += deliveredQty;
+                grandTotalReceived += receivedQty;
+
+                String displayName = nullToDash(item.getName());
+                String challanNo = nullToDash(ch.getChallanNumber());
+                String dateStr = formatDate(ch.getDate());
+                String typeText = isDelivered ? "Delivered" : "Received";
+
+                String openingStr = nullToDash(item.getOpeningBalance());
+                
+                // Show actual closing balance – positive, negative or zero
+                int closingBalance = item.getClosingBalance();
+                String closingStr = String.valueOf(closingBalance);
+
+                // Color-code based on real value
+                Color closingColor = closingBalance > 0 ? new DeviceRgb(220, 40, 40)      // red = customer has cylinders
+                                   : closingBalance < 0 ? new DeviceRgb(0, 140, 0)       // green = company to receive back
+                                   : ColorConstants.BLACK;
+
+                // Row content
                 items.addCell(new Cell().add(new Paragraph(String.valueOf(serialNo++)).setTextAlignment(TextAlignment.CENTER)));
-                items.addCell(new Cell().add(new Paragraph(formatDate(ch.getDate()))));
-                items.addCell(new Cell().add(new Paragraph(nullToDash(ch.getChallanNumber()))));
-                items.addCell(new Cell().add(new Paragraph(isDelivered ? "Delivered" : "Received")).setTextAlignment(TextAlignment.CENTER).setFontColor(isDelivered ?new DeviceRgb(300, 152, 50) : new DeviceRgb(0, 180, 0)));
-                items.addCell(new Cell().add(new Paragraph(nullToDash(displayName))));
-                items.addCell(new Cell().add(new Paragraph(nullToDash(deliveredQty))).setTextAlignment(TextAlignment.CENTER));
-                items.addCell(new Cell().add(new Paragraph(nullToDash(receivedQty))).setTextAlignment(TextAlignment.CENTER));
-                items.addCell(new Cell().add(new Paragraph(nullToDash(runningBalance))).setFont(bold).setTextAlignment(TextAlignment.CENTER));
-                
-                
+                items.addCell(new Cell().add(new Paragraph(dateStr)));
+                items.addCell(new Cell().add(new Paragraph(challanNo)));
+                items.addCell(new Cell()
+                    .add(new Paragraph(typeText))
+                    .setTextAlignment(TextAlignment.CENTER)
+                    .setFontColor(isDelivered ? new DeviceRgb(220, 80, 0) : new DeviceRgb(0, 140, 0)));
+
+                items.addCell(new Cell().add(new Paragraph(displayName)));
+                items.addCell(new Cell().add(new Paragraph(openingStr)).setTextAlignment(TextAlignment.CENTER));
+                items.addCell(new Cell().add(new Paragraph(String.valueOf(deliveredQty))).setTextAlignment(TextAlignment.CENTER));
+                items.addCell(new Cell().add(new Paragraph(String.valueOf(receivedQty))).setTextAlignment(TextAlignment.CENTER));
+
+                items.addCell(new Cell()
+                    .add(new Paragraph(closingStr)
+                        .setFont(bold)
+                        .setFontColor(closingColor))
+                    .setTextAlignment(TextAlignment.CENTER));
             }
-            
-            // === FINAL GRAND TOTAL ROW (same style as per-challan total) ===
-            
-
-            // Empty header row so background color applies
-            
-            
         }
-        
-        items.addCell(new Cell(1, 5)
-                .add(new Paragraph("TOTAL CYLINDERS OUTSTANDING").setFont(bold))
-                .setTextAlignment(TextAlignment.RIGHT)
-                .setBackgroundColor(ColorConstants.LIGHT_GRAY));
 
-        items.addCell(new Cell().add(new Paragraph(String.valueOf(totalDelivered)).setFont(bold).setTextAlignment(TextAlignment.CENTER)));
-        items.addCell(new Cell().add(new Paragraph(String.valueOf(totalReceived)).setFont(bold).setTextAlignment(TextAlignment.CENTER)));
-        items.addCell(new Cell().add(new Paragraph(String.valueOf(runningBalance)).setFont(bold).setTextAlignment(TextAlignment.CENTER)));
-         
+        // ====================== GRAND TOTAL ROW ======================
+        items.addCell(new Cell(1, 5)  // span up to Cylinder Name
+            .add(new Paragraph("TOTAL CYLINDERS OUTSTANDING (Current Stock)")
+                .setFont(bold)
+                .setFontSize(10))
+            .setTextAlignment(TextAlignment.RIGHT)
+            .setBackgroundColor(ColorConstants.LIGHT_GRAY)
+            .setPadding(8));
+
+        items.addCell(new Cell()  // Opening column - empty
+            .add(new Paragraph("-").setFont(bold))
+            .setBackgroundColor(ColorConstants.LIGHT_GRAY)
+            .setTextAlignment(TextAlignment.CENTER));
+
+        items.addCell(new Cell()
+            .add(new Paragraph(String.valueOf(grandTotalDelivered)).setFont(bold))
+            .setBackgroundColor(ColorConstants.LIGHT_GRAY)
+            .setTextAlignment(TextAlignment.CENTER));
+
+        items.addCell(new Cell()
+            .add(new Paragraph(String.valueOf(grandTotalReceived)).setFont(bold))
+            .setBackgroundColor(ColorConstants.LIGHT_GRAY)
+            .setTextAlignment(TextAlignment.CENTER));
+
+        // Real inventory total with color
+        Color totalColor = realTotalOutstanding > 0 ? new DeviceRgb(220, 40, 40)
+                           : realTotalOutstanding < 0 ? new DeviceRgb(0, 140, 0)
+                           : ColorConstants.BLACK;
+
+        items.addCell(new Cell()
+            .add(new Paragraph(String.valueOf(realTotalOutstanding))
+                .setFont(bold)
+                .setFontColor(totalColor))
+            .setBackgroundColor(ColorConstants.LIGHT_GRAY)
+            .setTextAlignment(TextAlignment.CENTER));
+
+        // Final document assembly
         doc.add(outer);
         doc.add(items);
         doc.close();
@@ -761,7 +865,7 @@ public class StatementPdfGenerator {
 	        if (challans.isEmpty()) {
 	            throw new CustomException("No challans found for customer ID " + customerId + " with item: " + itemName, HttpStatus.NOT_FOUND);
 	        }
-
+	        
 	        // Load settings & profile
 	        ApplicationSettings settings = appRepo.findById(1).orElse(null);
 	        Profile profile = profileRepo.findById(1).orElse(null);
@@ -994,6 +1098,18 @@ public class StatementPdfGenerator {
         CylinderTotal(String name) { this.name = name; }
         CylinderTotal addDelivered(int qty) { this.delivered += qty; return this; }
         CylinderTotal addReceived(int qty) { this.received += qty; return this; }
+    }
+    
+    private static class CylinderTotalExtended {
+        final String name;
+        int opening = 0;
+        int delivered = 0;
+        int received = 0;
+        int currentBalance = 0;   // renamed for clarity
+
+        CylinderTotalExtended(String name) {
+            this.name = name;
+        }
     }
     
     private Image safeImage(String base64, float w, float h) {

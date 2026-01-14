@@ -119,6 +119,68 @@ public class ChallanServiceImpl implements ChallanService {
         return dto;
     }
 
+//    public List<ChallanItem> dtoItemsToEntities(
+//            List<ChallanItemDTO> dtos,
+//            Challan challan,
+//            Integer currentChallanId) {
+//
+//        if (dtos == null || dtos.isEmpty()) {
+//            return new ArrayList<>();
+//        }
+//
+//        Integer customerId = challan.getCustomer().getId();
+//        String challanDate = challan.getDate();
+//        Customer customer = challan.getCustomer();
+//
+//        return dtos.stream().map(dto -> {
+//            ChallanItem item = new ChallanItem();
+//
+//            item.setChallan(challan);
+//            item.setName(dto.getName());
+//            item.setDeliveredQty(dto.getDeliveredQty());
+//            item.setReceivedQty(dto.getReceivedQty());
+//            item.setSrNo(dto.getSrNo());
+//            item.setGoodsItemId(dto.getGoodsItemId());
+//            item.setType(dto.getType());
+//
+//            // Step 1: Try historical challans first
+//            Integer historicalClosing = challanRepository
+//                    .findLatestClosingBalanceBeforeThisChallan(
+//                            customerId,
+//                            dto.getName(),
+//                            challanDate,
+//                            currentChallanId
+//                    )
+//                    .orElse(null);
+//
+//            int openingBalance;
+//            if (historicalClosing != null) {
+//                openingBalance = historicalClosing;
+//            } else {
+//                // Step 2: First transaction → use dedicated opening item
+//                openingBalance = customer.getOpeningBalanceForItem(dto.getGoodsItemId(), dto.getName())
+//                        .orElse(0);  // Default to 0 if not found
+//
+//                if (openingBalance != 0) {
+//                    System.out.println("Using customer opening item balance for new item '{}': {}"+ dto.getName() + openingBalance);
+//                } else {
+//                	System.out.println("No opening balance defined for new item '{}'. Using 0." + dto.getName());
+//                }
+//            }
+//
+//            item.setOpeningBalance(openingBalance);
+//
+//            // Calculate closing
+//            if (challan.getChallanType() == ChallanType.DELIVERED) {
+//                item.setClosingBalance(openingBalance + dto.getDeliveredQty());
+//            } else {
+//                item.setClosingBalance(openingBalance - dto.getReceivedQty());
+//            }
+//
+//            return item;
+//        }).collect(Collectors.toList());
+//    }
+    
     public List<ChallanItem> dtoItemsToEntities(
             List<ChallanItemDTO> dtos,
             Challan challan,
@@ -131,8 +193,14 @@ public class ChallanServiceImpl implements ChallanService {
         Integer customerId = challan.getCustomer().getId();
         String challanDate = challan.getDate();
         Customer customer = challan.getCustomer();
+        ChallanType challanType = challan.getChallanType();
 
-        return dtos.stream().map(dto -> {
+        // Track last closing balance per item name (lowercase for case-insensitivity)
+        Map<String, Integer> currentBalances = new HashMap<>();
+
+        List<ChallanItem> items = new ArrayList<>();
+
+        for (ChallanItemDTO dto : dtos) {  // Sequential loop to chain balances
             ChallanItem item = new ChallanItem();
 
             item.setChallan(challan);
@@ -143,42 +211,55 @@ public class ChallanServiceImpl implements ChallanService {
             item.setGoodsItemId(dto.getGoodsItemId());
             item.setType(dto.getType());
 
-            // Step 1: Try historical challans first
-            Integer historicalClosing = challanRepository
-                    .findLatestClosingBalanceBeforeThisChallan(
-                            customerId,
-                            dto.getName(),
-                            challanDate,
-                            currentChallanId
-                    )
-                    .orElse(null);
+            String key = dto.getName() != null ? dto.getName().toLowerCase() : "";
 
             int openingBalance;
-            if (historicalClosing != null) {
-                openingBalance = historicalClosing;
+            if (currentBalances.containsKey(key)) {
+                // Use previous item's closing in this challan
+                openingBalance = currentBalances.get(key);
             } else {
-                // Step 2: First transaction → use dedicated opening item
-                openingBalance = customer.getOpeningBalanceForItem(dto.getGoodsItemId(), dto.getName())
-                        .orElse(0);  // Default to 0 if not found
+                // Step 1: Try historical challans first
+                Integer historicalClosing = challanRepository
+                        .findLatestClosingBalanceBeforeThisChallan(
+                                customerId,
+                                dto.getName(),
+                                challanDate,
+                                currentChallanId
+                        )
+                        .orElse(null);
 
-                if (openingBalance != 0) {
-                    System.out.println("Using customer opening item balance for new item '{}': {}"+ dto.getName() + openingBalance);
+                if (historicalClosing != null) {
+                    openingBalance = historicalClosing;
                 } else {
-                	System.out.println("No opening balance defined for new item '{}'. Using 0." + dto.getName());
+                    // Step 2: First transaction → use dedicated opening item
+                    openingBalance = customer.getOpeningBalanceForItem(dto.getGoodsItemId(), dto.getName())
+                            .orElse(0); // Default to 0 if not found
+
+                    if (openingBalance != 0) {
+                        System.out.println("Using customer opening item balance for new item '" + dto.getName() + "': " + openingBalance);
+                    } else {
+                        System.out.println("No opening balance defined for new item '" + dto.getName() + "'. Using 0.");
+                    }
                 }
+                // Cache the initial opening for this name (no put yet—wait for closing)
             }
 
             item.setOpeningBalance(openingBalance);
 
-            // Calculate closing
-            if (challan.getChallanType() == ChallanType.DELIVERED) {
-                item.setClosingBalance(openingBalance + dto.getDeliveredQty());
-            } else {
-                item.setClosingBalance(openingBalance - dto.getReceivedQty());
-            }
+            // Calculate delta and closing
+            int delta = (challanType == ChallanType.DELIVERED)
+                    ? dto.getDeliveredQty()
+                    : -dto.getReceivedQty();
+            int closingBalance = openingBalance + delta;
+            item.setClosingBalance(closingBalance);
 
-            return item;
-        }).collect(Collectors.toList());
+            // Update the current balance for next items with same name
+            currentBalances.put(key, closingBalance);
+
+            items.add(item);
+        }
+
+        return items;
     }
 
     public List<ChallanItemDTO> entityItemsToDtos(List<ChallanItem> items) {

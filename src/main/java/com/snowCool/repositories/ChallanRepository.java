@@ -403,20 +403,20 @@ public interface ChallanRepository extends JpaRepository<Challan, Integer> {
     			    JOIN challan c ON ci.challan_id = c.id
     			    WHERE c.customer_id = :customerId
     			      AND (:fromDate IS NULL OR c.date >= :fromDate)
-    			      AND (:toDate IS NULL OR c.date <= :toDate)
+    			      AND (:toDate   IS NULL OR c.date <= :toDate)
     			      AND ci.id = (
-    			        SELECT ci_latest.id
-    			        FROM challan_item ci_latest
-    			        JOIN challan c_latest ON ci_latest.challan_id = c_latest.id
-    			        WHERE c_latest.customer_id = :customerId
-    			          AND ci_latest.name = ci.name
-    			          AND (:fromDate IS NULL OR c_latest.date >= :fromDate)
-    			          AND (:toDate IS NULL OR c_latest.date <= :toDate)
-    			        ORDER BY c_latest.date DESC, c_latest.id DESC
-    			        LIMIT 1
+    			          SELECT ci2.id
+    			          FROM challan_item ci2
+    			          JOIN challan c2 ON ci2.challan_id = c2.id
+    			          WHERE c2.customer_id = :customerId
+    			            AND LOWER(ci2.name) = LOWER(ci.name)
+    			            AND (:fromDate IS NULL OR c2.date >= :fromDate)
+    			            AND (:toDate   IS NULL OR c2.date <= :toDate)
+    			          ORDER BY c2.date DESC, c2.id DESC, ci2.id DESC
+    			          LIMIT 1
     			      )
     			    ORDER BY ci.name
-    			    """, nativeQuery = true)
+    			""", nativeQuery = true)
     			List<Object[]> getClosingBalancesWithProductName(
     			    @Param("customerId") Integer customerId,
     			    @Param("fromDate") String fromDate,

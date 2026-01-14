@@ -30,7 +30,7 @@ public class Challan {
 //    @OnDelete(action = OnDeleteAction.CASCADE)
     private Customer customer;
 
-    @Column(name = "site_location")
+    @Column(name = "site_location" , columnDefinition = "TEXT")
     private String siteLocation;
 
     @Column(name = "vehicle_number")
@@ -72,6 +72,8 @@ public class Challan {
     	)
     	private List<ChallanItem> items = new ArrayList<ChallanItem>();
 
+    
+    @Column(name = "delivery_details", columnDefinition = "TEXT")
     private String deliveryDetails;
     
     @JdbcTypeCode(SqlTypes.JSON)
@@ -85,6 +87,7 @@ public class Challan {
     
 //    private double deposite;
     
+    @Column(name = "delivery_narration", columnDefinition = "TEXT")
     private String depositeNarration;
     
     private String createdBy;

@@ -596,6 +596,14 @@ public class ChallanController {
         
         System.out.println(customerId);
         System.out.println(itemName);
+        
+        Customer customer = customerRepository.findById(customerId).orElse(null);
+    	
+     	
+    	if(customer == null)
+    	{
+    		throw new CustomException("Customer Not Found", HttpStatus.NOT_FOUND);
+    	}
 
         byte[] data = challanService.generateExcelForCustomerAndItem(customerId,itemName);
 
@@ -604,8 +612,11 @@ public class ChallanController {
         	throw new CustomException("Falied to Generate Excel", HttpStatus.NOT_FOUND);
         }
         
+        String newItemName = itemName.trim().replace(" ", "_");
+        String customerName = customer.getName().trim().replace(" ", "_");
+        
         return ResponseEntity.ok()
-                .header("Content-Disposition", "attachment; filename=All_Challans_Statement.xlsx")
+                .header("Content-Disposition", "attachment; filename=" + customerName + "_"+newItemName+ "_Passbook.xlsx")
                 .contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .body(data);
     }
